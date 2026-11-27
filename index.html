@@ -6,38 +6,50 @@
 <title>London rentals map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-  :root { --ink:#1c2430; --muted:#5b6675; --line:#d9dee5; --bg:#f6f7f9; --house:#0b6e4f; --flat:#b4541a; --gone:#8a8f98; }
+  :root { --ink:#1c2430; --muted:#5b6675; --line:#d9dee5; --bg:#f6f7f9; --house:#0b6e4f; --flat:#b4541a; --gone:#8a8f98; --fav:#e0a100; --link:#0b5cad; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
   body { font:14px/1.45 Arial, Helvetica, sans-serif; color:var(--ink); background:var(--bg); display:flex; flex-direction:column; }
-  header { padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:baseline; }
+  header { padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
   header h1 { font-size:16px; margin:0; }
-  header span { color:var(--muted); font-size:13px; }
+  header span, header label { color:var(--muted); font-size:13px; }
+  header label { display:inline-flex; align-items:center; gap:5px; cursor:pointer; color:var(--ink); }
   .key { display:inline-flex; align-items:center; gap:6px; }
   .dot { width:12px; height:12px; border-radius:50%; display:inline-block; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
   main { flex:1; display:flex; min-height:0; }
-  #list { width:310px; overflow:auto; background:#fff; border-right:1px solid var(--line); }
-  #list button { display:block; width:100%; text-align:left; padding:9px 14px; border:0; border-bottom:1px solid var(--line); background:#fff; font:inherit; color:inherit; cursor:pointer; }
+  #list { width:320px; overflow:auto; background:#fff; border-right:1px solid var(--line); }
+  #list button { display:block; width:100%; text-align:left; padding:9px 14px 9px 11px; border:0; border-bottom:1px solid var(--line); border-left:5px solid transparent; background:#fff; font:inherit; color:inherit; cursor:pointer; }
   #list button:hover, #list button.on { background:#eef3f8; }
   #list b { display:block; }
   #list small { color:var(--muted); }
+  .star { color:var(--fav); }
+  .chip { display:inline-block; margin-top:3px; padding:1px 7px; border-radius:9px; background:#e7eef7; color:#1d3d63; font-size:12px; }
+  .mine { display:block; color:var(--ink); font-size:12px; font-style:italic; }
   #map { flex:1; min-height:300px; }
   .leaflet-popup-content { font:13px/1.45 Arial, Helvetica, sans-serif; margin:12px 14px; }
   .leaflet-popup-content h2 { font-size:14px; margin:0 0 4px; }
   .leaflet-popup-content p { margin:3px 0; }
   .leaflet-popup-content .note { color:var(--muted); }
-  .num { background:#fff; border-radius:50%; }
+  .my { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); display:grid; gap:6px; }
+  .my .row { display:flex; gap:6px; align-items:center; }
+  .my button { font:inherit; padding:4px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
+  .my button.is { background:#fff6d6; border-color:var(--fav); }
+  .my select, .my textarea { font:inherit; width:100%; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
+  .my textarea { min-height:52px; resize:vertical; }
   .pin { width:26px; height:26px; border-radius:50%; color:#fff; font:bold 12px/22px Arial, sans-serif; text-align:center; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.4); }
+  .pin.fav { border-color:var(--fav); box-shadow:0 0 0 2px var(--fav), 0 0 0 3px rgba(0,0,0,.4); }
   @media (max-width:700px) { main { flex-direction:column-reverse; } #list { width:auto; max-height:38%; border-right:0; border-top:1px solid var(--line); } }
 </style>
 </head>
 <body>
 <header>
   <h1>London rentals shortlist</h1>
-  <span>Checked 27 Nov 2026. Click a pin or a row.</span>
+  <span id="status">Loading the sheet.</span>
   <span class="key"><i class="dot" style="background:var(--house)"></i>House</span>
   <span class="key"><i class="dot" style="background:var(--flat)"></i>Flat or maisonette</span>
-  <span class="key"><i class="dot" style="background:var(--gone)"></i>Removed since first check</span>
+  <span class="key"><i class="dot" style="background:var(--gone)"></i>Removed</span>
+  <label><input type="checkbox" id="favonly"> Favourites only</label>
+  <span>Favourites and notes are saved in this browser only.</span>
 </header>
 <main>
   <div id="list"></div>
@@ -45,8 +57,10 @@
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-// n, name, area, beds, type, kind (h=house, f=flat/maisonette, x=removed), rent, furnished, available, station, agent, phone, url, note, lat, lng
-const L_ = [
+const SHEET_ID = "1mACYtz-8wPdIeebWK8c5f9_GXhMRbPMlQ3h1zz6ETO0";
+// Copy of the sheet from 27 Nov 2026, used only if the sheet cannot be read.
+// n, name, area, beds, type, kind, rent, furnished, available, station, agent, phone, url, note, lat, lng
+const FALLBACK = [
  [1,"Conistone Way","Holloway N7 (Islington)",4,"Terraced house","h",3650,"Part furnished","26 Jan 2027","Caledonian Road & Barnsbury, 0.3 mi","Route Estates","02046 457463","https://www.zoopla.co.uk/to-rent/details/74827890/","Under renovation, no interior photos yet. Garden. 1 bathroom plus separate WC.",51.543294,-0.120065],
  [2,"Archway, N19 5XH","Archway N19 (Islington)",3,"Terraced house","h",3300,"Furnished","Now","Archway, 0.22 mi","OpenRent, private landlord","020 3322 3265","https://www.rightmove.co.uk/properties/93899769","Garden with patio. 2 bathrooms. Ad says 3/4 bedrooms and accepts sharers.",51.563145,-0.13838],
  [3,"Mitford Road","Archway N19 (Islington)",3,"Terraced house","h",3497,"Furnished","Now","Upper Holloway, 0.41 mi","Black Katz, Islington","020 3835 3598","https://www.rightmove.co.uk/properties/165760523","900 sq ft, reception room, 30 ft garden, 1 bathroom.",51.564279,-0.120428],
@@ -94,38 +108,114 @@ const L_ = [
  [45,"Elcot Avenue","Peckham SE15 (Southwark)",5,"Terraced house","h",4500,"Furnished","Now","Queens Road Peckham, 0.43 mi","Gareth James Property","020 3907 9835","https://www.rightmove.co.uk/properties/95611410","106 sq m, 2 bathrooms, private garden, new kitchen.",51.477699,-0.064548],
  [46,"Averill Street","Barons Court W6 (Hammersmith)",5,"Period house","h",5000,"Unfurnished","Ask agent","Barons Court, 0.45 mi","Lawson Rutter, Fulham","020 3856 8812","https://www.rightmove.co.uk/properties/89648727","Living room, kitchen breakfast room, south facing garden, 1 bathroom plus cloakroom. Advertised as a family house.",51.484478,-0.218457]
 ];
+const STATUSES = ["", "To contact", "Contacted", "Viewing booked", "Viewed", "Applied", "Not interested"];
 const colour = {h:"#0b6e4f", f:"#b4541a", x:"#8a8f98"};
-const gbp = n => "£" + n.toLocaleString("en-GB");
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const map = L.map("map", {scrollWheelZoom:true});
+const gbp = n => "£" + Math.round(n).toLocaleString("en-GB");
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const store = {
+  get(url) { try { return JSON.parse(localStorage.getItem("lrm:" + url)) || {}; } catch (e) { return {}; } },
+  set(url, v) { try { localStorage.setItem("lrm:" + url, JSON.stringify(v)); } catch (e) {} }
+};
+const map = L.map("map", {scrollWheelZoom:true}).setView([51.53, -0.12], 12);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 const list = document.getElementById("list");
-const pts = [];
-L_.forEach(r => {
-  const [n,name,area,beds,type,kind,rent,furn,avail,station,agent,phone,url,note,lat,lng] = r;
-  const pp = Math.round(rent / beds);
+const statusEl = document.getElementById("status");
+const favOnly = document.getElementById("favonly");
+let items = [], drawn = false;
+
+function iconFor(it) {
+  const s = store.get(it.url);
+  return L.divIcon({className:"", html:'<div class="pin' + (s.fav ? " fav" : "") + '" style="background:' + colour[it.kind] + '">' + it.n + "</div>", iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
+}
+function rowHtml(it) {
+  const s = store.get(it.url), pp = it.rent / it.beds;
+  return "<b>" + (s.fav ? '<span class="star">★</span> ' : "") + it.n + ". " + esc(it.name) + "</b><small>" + esc(it.area) + "<br>" + it.beds + " bed " + esc(it.type.toLowerCase()) + ", " + gbp(it.rent) + " pcm, " + gbp(pp) + " pp</small>" +
+    (s.status ? '<br><span class="chip">' + esc(s.status) + "</span>" : "") + (s.note ? '<span class="mine">' + esc(s.note) + "</span>" : "");
+}
+function refresh(it) {
+  it.marker.setIcon(iconFor(it));
+  it.row.innerHTML = rowHtml(it);
+  applyFilter();
+}
+function applyFilter() {
+  items.forEach(it => {
+    const show = !favOnly.checked || store.get(it.url).fav;
+    it.row.hidden = !show;
+    if (show && !map.hasLayer(it.marker)) it.marker.addTo(map);
+    if (!show && map.hasLayer(it.marker)) map.removeLayer(it.marker);
+  });
+}
+function popupFor(it) {
+  const pp = it.rent / it.beds;
   const over = pp > 1000 ? " (" + Math.round((pp/1000-1)*100) + "% over £1,000)" : "";
-  const tel = /^\d/.test(phone) ? '<a href="tel:' + phone.replace(/\s/g,"") + '">' + esc(phone) + "</a>" : esc(phone);
-  const html = "<h2>" + n + ". " + esc(name) + "</h2>" +
-    "<p>" + esc(area) + "</p>" +
-    "<p><b>" + gbp(rent) + " pcm</b>, " + gbp(pp) + " per person" + over + "</p>" +
-    "<p>" + beds + " bed " + esc(type.toLowerCase()) + ". " + esc(furn) + ".</p>" +
-    "<p>Available: " + esc(avail) + "</p>" +
-    "<p>Station: " + esc(station) + "</p>" +
-    "<p>Agent: " + esc(agent) + "<br>Phone: " + tel + "</p>" +
-    '<p class="note">' + esc(note) + "</p>" +
-    '<p><a href="' + url + '" target="_blank" rel="noopener">Open listing</a></p>';
-  const icon = L.divIcon({className:"", html:'<div class="pin" style="background:' + colour[kind] + '">' + n + "</div>", iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
-  const m = L.marker([lat,lng], {icon, title:n + ". " + name}).addTo(map).bindPopup(html, {maxWidth:290});
-  pts.push([lat,lng]);
-  const b = document.createElement("button");
-  b.innerHTML = "<b>" + n + ". " + esc(name) + "</b><small>" + esc(area) + "<br>" + beds + " bed " + esc(type.toLowerCase()) + ", " + gbp(rent) + " pcm, " + gbp(pp) + " pp</small>";
-  b.style.borderLeft = "5px solid " + colour[kind];
-  b.onclick = () => { map.setView([lat,lng], 16); m.openPopup(); };
-  m.on("popupopen", () => { document.querySelectorAll("#list button.on").forEach(e => e.classList.remove("on")); b.classList.add("on"); b.scrollIntoView({block:"nearest"}); });
-  list.appendChild(b);
-});
-map.fitBounds(pts, {padding:[30,30]});
+  const tel = /^\d/.test(it.phone) ? '<a href="tel:' + it.phone.replace(/\s/g,"") + '">' + esc(it.phone) + "</a>" : esc(it.phone);
+  const el = document.createElement("div");
+  el.innerHTML = "<h2>" + it.n + ". " + esc(it.name) + "</h2>" +
+    "<p>" + esc(it.area) + "</p>" +
+    "<p><b>" + gbp(it.rent) + " pcm</b>, " + gbp(pp) + " per person" + over + "</p>" +
+    "<p>" + it.beds + " bed " + esc(it.type.toLowerCase()) + ". " + esc(it.furn) + ".</p>" +
+    "<p>Available: " + esc(it.avail) + "</p>" +
+    "<p>Station: " + esc(it.station) + "</p>" +
+    "<p>Agent: " + esc(it.agent) + "<br>Phone: " + tel + "</p>" +
+    '<p class="note">' + esc(it.note) + "</p>" +
+    '<p><a href="' + esc(it.url) + '" target="_blank" rel="noopener">Open listing</a></p>' +
+    '<div class="my"><div class="row"><button type="button" class="favbtn"></button>' +
+    '<select aria-label="My status">' + STATUSES.map(s => '<option value="' + s + '">' + (s || "No status") + "</option>").join("") + "</select></div>" +
+    '<textarea aria-label="My notes" placeholder="My notes, for example who I spoke to and when"></textarea></div>';
+  const btn = el.querySelector(".favbtn"), sel = el.querySelector("select"), ta = el.querySelector("textarea");
+  const paint = () => { const s = store.get(it.url); btn.textContent = s.fav ? "★ Favourite" : "☆ Add favourite"; btn.classList.toggle("is", !!s.fav); sel.value = s.status || ""; if (document.activeElement !== ta) ta.value = s.note || ""; };
+  const save = patch => { store.set(it.url, Object.assign(store.get(it.url), patch)); paint(); refresh(it); };
+  btn.onclick = () => save({fav: !store.get(it.url).fav});
+  sel.onchange = () => save({status: sel.value});
+  ta.oninput = () => save({note: ta.value});
+  paint();
+  return el;
+}
+function draw(rows, label) {
+  if (drawn) return;
+  drawn = true;
+  statusEl.textContent = label;
+  const pts = [];
+  rows.forEach(it => {
+    it.marker = L.marker([it.lat, it.lng], {icon: iconFor(it), title: it.n + ". " + it.name}).addTo(map);
+    it.marker.bindPopup(() => popupFor(it), {maxWidth:300, minWidth:240});
+    it.row = document.createElement("button");
+    it.row.style.borderLeftColor = colour[it.kind];
+    it.row.innerHTML = rowHtml(it);
+    it.row.onclick = () => { map.setView([it.lat, it.lng], 16); it.marker.openPopup(); };
+    it.marker.on("popupopen", () => { document.querySelectorAll("#list button.on").forEach(e => e.classList.remove("on")); it.row.classList.add("on"); it.row.scrollIntoView({block:"nearest"}); });
+    list.appendChild(it.row);
+    pts.push([it.lat, it.lng]);
+  });
+  items = rows;
+  if (pts.length) map.fitBounds(pts, {padding:[30,30]});
+  applyFilter();
+}
+favOnly.onchange = applyFilter;
+function kindOf(type, note) { return /^removed/i.test(note) ? "x" : /house/i.test(type) ? "h" : "f"; }
+function fromFallback() {
+  return FALLBACK.map(r => ({n:r[0], name:r[1], area:r[2], beds:r[3], type:r[4], kind:r[5], rent:r[6], furn:r[7], avail:r[8], station:r[9], agent:r[10], phone:r[11], url:r[12], note:r[13], lat:r[14], lng:r[15]}));
+}
+// The sheet answers through this function (JSONP), which works without sign-in while the sheet is viewable by link.
+window.sheetCb = resp => {
+  try {
+    const out = [];
+    resp.table.rows.forEach(r => {
+      const c = i => { const x = r.c[i]; return x ? (x.f != null && typeof x.v !== "number" ? x.f : x.v) : null; };
+      const beds = Number(c(2)), rent = Number(c(4)), lat = Number(c(15)), lng = Number(c(16)), url = String(c(13) || "");
+      if (!beds || !rent || !lat || !lng || !/^https?:/.test(url)) return;
+      const type = String(c(3) || ""), note = String(c(14) || "");
+      out.push({n: out.length + 1, name: String(c(1) || ""), area: String(c(0) || ""), beds, type, kind: kindOf(type, note), rent, furn: String(c(7) || "Not stated"), avail: String(c(8) || "Not stated"), station: String(c(9) || "Not stated"), agent: String(c(11) || ""), phone: String(c(12) || ""), url, note, lat, lng});
+    });
+    if (!out.length) throw new Error("no rows");
+    draw(out, out.length + " listings, read live from the Google Sheet.");
+  } catch (e) { draw(fromFallback(), "Could not read the sheet. Showing the copy from 27 Nov 2026."); }
+};
+const s = document.createElement("script");
+s.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?sheet=Sheet1&headers=1&tqx=out:json;responseHandler:sheetCb&_=" + Date.now();
+s.onerror = () => draw(fromFallback(), "Could not read the sheet. Showing the copy from 27 Nov 2026.");
+document.head.appendChild(s);
+setTimeout(() => draw(fromFallback(), "The sheet did not answer. Showing the copy from 27 Nov 2026."), 8000);
 </script>
 </body>
 </html>
