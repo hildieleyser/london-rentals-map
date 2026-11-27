@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>London rentals map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --ink:#1c2430; --muted:#5b6675; --line:#d9dee5; --bg:#f6f7f9; --house:#0b6e4f; --flat:#b4541a; --gone:#8a8f98; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { font:14px/1.45 Arial, Helvetica, sans-serif; color:var(--ink); background:var(--bg); display:flex; flex-direction:column; }
+  header { padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:baseline; }
+  header h1 { font-size:16px; margin:0; }
+  header span { color:var(--muted); font-size:13px; }
+  .key { display:inline-flex; align-items:center; gap:6px; }
+  .dot { width:12px; height:12px; border-radius:50%; display:inline-block; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
+  main { flex:1; display:flex; min-height:0; }
+  #list { width:310px; overflow:auto; background:#fff; border-right:1px solid var(--line); }
+  #list button { display:block; width:100%; text-align:left; padding:9px 14px; border:0; border-bottom:1px solid var(--line); background:#fff; font:inherit; color:inherit; cursor:pointer; }
+  #list button:hover, #list button.on { background:#eef3f8; }
+  #list b { display:block; }
+  #list small { color:var(--muted); }
+  #map { flex:1; min-height:300px; }
+  .leaflet-popup-content { font:13px/1.45 Arial, Helvetica, sans-serif; margin:12px 14px; }
+  .leaflet-popup-content h2 { font-size:14px; margin:0 0 4px; }
+  .leaflet-popup-content p { margin:3px 0; }
+  .leaflet-popup-content .note { color:var(--muted); }
+  .num { background:#fff; border-radius:50%; }
+  .pin { width:26px; height:26px; border-radius:50%; color:#fff; font:bold 12px/22px Arial, sans-serif; text-align:center; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.4); }
+  @media (max-width:700px) { main { flex-direction:column-reverse; } #list { width:auto; max-height:38%; border-right:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>London rentals shortlist</h1>
+  <span>Checked 27 Nov 2026. Click a pin or a row.</span>
+  <span class="key"><i class="dot" style="background:var(--house)"></i>House</span>
+  <span class="key"><i class="dot" style="background:var(--flat)"></i>Flat or maisonette</span>
+  <span class="key"><i class="dot" style="background:var(--gone)"></i>Removed since first check</span>
+</header>
+<main>
+  <div id="list"></div>
+  <div id="map"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// n, name, area, beds, type, kind (h=house, f=flat/maisonette, x=removed), rent, furnished, available, station, agent, phone, url, note, lat, lng
+const L_ = [
+ [1,"Conistone Way","Holloway N7 (Islington)",4,"Terraced house","h",3650,"Part furnished","26 Jan 2027","Caledonian Road & Barnsbury, 0.3 mi","Route Estates","02046 457463","https://www.zoopla.co.uk/to-rent/details/74827890/","Under renovation, no interior photos yet. Garden. 1 bathroom plus separate WC.",51.543294,-0.120065],
+ [2,"Archway, N19 5XH","Archway N19 (Islington)",3,"Terraced house","h",3300,"Furnished","Now","Archway, 0.22 mi","OpenRent, private landlord","020 3322 3265","https://www.rightmove.co.uk/properties/93899769","Garden with patio. 2 bathrooms. Ad says 3/4 bedrooms and accepts sharers.",51.563145,-0.13838],
+ [3,"Mitford Road","Archway N19 (Islington)",3,"Terraced house","h",3497,"Furnished","Now","Upper Holloway, 0.41 mi","Black Katz, Islington","020 3835 3598","https://www.rightmove.co.uk/properties/165760523","900 sq ft, reception room, 30 ft garden, 1 bathroom.",51.564279,-0.120428],
+ [4,"Lotus Mews","Archway N19 (Islington)",4,"Mews house","h",3900,"Not stated","Now","Upper Holloway, 0.31 mi","Black Katz, Camden","020 3835 2413","https://www.rightmove.co.uk/properties/91062573","2 bathrooms, outdoor space, kitchen diner. Ad says it can be used as a 3 bed with a living room.",51.566499,-0.124276],
+ [5,"Lotus Mews","Archway N19 (Islington)",4,"Mews house","h",4300,"Furnished","23 Dec 2026","Upper Holloway, 0.31 mi","Chestertons, Kentish Town","020 3889 7716","https://www.rightmove.co.uk/properties/95595435","88 sq m, 2 bathrooms, garden, open plan kitchen and lounge.",51.56642,-0.124424],
+ [6,"Criterion Mews","Upper Holloway N19 (Islington)",4,"Flat, top floor","f",3750,"Furnished","24 Dec 2026","Upper Holloway, 0.07 mi","Chestertons, Kentish Town","020 3889 7716","https://www.rightmove.co.uk/properties/95880444","790 sq ft, separate reception room, 1 bathroom.",51.564491,-0.13047],
+ [7,"Russet Crescent","Holloway N7 (Islington)",4,"Maisonette","f",3900,"Furnished","Now","Holloway Road, 0.17 mi","Square Quarters, Islington","020 3828 7119","https://www.rightmove.co.uk/properties/94338696","2 bathrooms, living room, balcony and terrace.",51.552295,-0.116725],
+ [8,"Hungerford Road","Holloway N7 (Islington)",4,"Maisonette","f",2925,"Furnished","Now","Caledonian Road, 0.32 mi","Bentley & Co, Camden","020 7424 9944","https://www.rightmove.co.uk/properties/95153250","Open plan lounge and kitchen, 1 bathroom plus separate WC. Ad says ideal for 4 sharers.",51.549583,-0.125616],
+ [9,"Caledonian Road","Barnsbury edge N7 (Islington)",3,"Maisonette, 3 storeys","f",3250,"Furnished","Now","Caledonian Road & Barnsbury, 0.14 mi","Square Quarters, Islington","020 3828 7119","https://www.rightmove.co.uk/properties/94337466","2 bathrooms, reception and dining area.",51.543427,-0.11775],
+ [10,"Hazellville Road","Archway N19 (Islington)",3,"Flat","f",2800,"Furnished","28 Nov 2026","Archway, 0.48 mi","John D Wood & Co, Docklands & City","020 3917 4889","https://www.rightmove.co.uk/properties/95541717","HMO licence stated. 54 sq m, communal living area.",51.571358,-0.128884],
+ [11,"John Kennedy Court","Newington Green N1 (Islington)",3,"Flat","f",3150,"Furnished or unfurnished","1 Dec 2026","Canonbury, 0.25 mi","The Online Letting Agents Ltd","01284 336098","https://www.rightmove.co.uk/properties/95508042","HMO licence stated. 1 bathroom.",51.548015,-0.086757],
+ [12,"Barnabas House, Central Street","Clerkenwell EC1V (Islington)",4,"Flat","f",3950,"Furnished","Now","Old Street, 0.45 mi","Dimension Estates","020 3834 8078","https://www.rightmove.co.uk/properties/95210559","76 sq m, open plan living and kitchen, balcony, 1 bathroom.",51.5271,-0.097707],
+ [13,"Pitfield Street","Hoxton N1 (Hackney)",4,"Maisonette","f",3500,"Furnished","6 Dec 2026","Hoxton, 9 min walk","Private landlord","No phone listed, contact is through OpenRent","https://www.openrent.co.uk/3092132","2 bathrooms. Maximum 4 tenants.",51.53162,-0.0830159],
+ [14,"Grangefield, Marquis Road","Camden NW1",4,"Flat","f",3600,"Furnished","Now","Camden Road, 12 min walk","Private landlord","No phone listed, contact is through OpenRent","https://www.openrent.co.uk/2991744","Separate sitting room, 1 bathroom, 12 month minimum.",51.54365,-0.1266232],
+ [15,"Fenton Close","Dalston E8 (Hackney)",3,"Terraced house","h",2950,"Part furnished","Now","Not stated in listing","BDS Property Ltd","02077 684547","https://www.zoopla.co.uk/to-rent/details/71611444/","Garden, kitchen diner, 1 reception, 1 bathroom.",51.545805,-0.071122],
+ [16,"Pownall Road","London Fields E8 (Hackney)",4,"Terraced house","h",4100,"Furnished","Now","London Fields, 0.43 mi","OpenRent, private landlord","020 3322 3265","https://www.rightmove.co.uk/properties/95130024","Open plan kitchen and living space. 2 bathrooms, 1 en suite.",51.53666,-0.065517],
+ [17,"Lyneham Walk","Homerton E5 (Hackney)",4,"Townhouse","h",3499,"Unfurnished","Now","Homerton, 0.31 mi","Prime Sales and Lettings","01335 218966","https://www.rightmove.co.uk/properties/95179797","100 sq m over 3 floors, 1 bathroom. Ad accepts sharers on a joint tenancy.",51.550626,-0.038556],
+ [18,"Daley Street","Homerton E9 (Hackney)",4,"End of terrace house","h",3700,"Part furnished","3 Jan 2027","Homerton, 0.10 mi","PSM Estates","020 7078 8601","https://www.rightmove.co.uk/properties/95092998","1 bathroom.",51.545681,-0.04236],
+ [19,"Dunton Road","Bermondsey SE1 (Southwark)",3,"Terraced house, 3 storeys","h",2999,"Furnished","2 Dec 2026","Bermondsey, 0.60 mi","Cubix Estate Agents","020 3962 1707","https://www.rightmove.co.uk/properties/80209919","2 bathrooms, courtyard garden, parking.",51.492531,-0.074705],
+ [20,"Queens Row","Walworth SE17 (Southwark)",4,"Semi-detached house","x",3500,"Not stated","Was: Now","Kennington, 0.64 mi","Chase Evans, Elephant and Castle","020 3909 9273","https://www.rightmove.co.uk/properties/95546565","Removed from Rightmove between the first check and the map being made on 27 Nov 2026. Private rear garden.",51.48434,-0.091973]
+];
+const colour = {h:"#0b6e4f", f:"#b4541a", x:"#8a8f98"};
+const gbp = n => "£" + n.toLocaleString("en-GB");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const map = L.map("map", {scrollWheelZoom:true});
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+const list = document.getElementById("list");
+const pts = [];
+L_.forEach(r => {
+  const [n,name,area,beds,type,kind,rent,furn,avail,station,agent,phone,url,note,lat,lng] = r;
+  const pp = Math.round(rent / beds);
+  const over = pp > 1000 ? " (" + Math.round((pp/1000-1)*100) + "% over £1,000)" : "";
+  const tel = /^\d/.test(phone) ? '<a href="tel:' + phone.replace(/\s/g,"") + '">' + esc(phone) + "</a>" : esc(phone);
+  const html = "<h2>" + n + ". " + esc(name) + "</h2>" +
+    "<p>" + esc(area) + "</p>" +
+    "<p><b>" + gbp(rent) + " pcm</b>, " + gbp(pp) + " per person" + over + "</p>" +
+    "<p>" + beds + " bed " + esc(type.toLowerCase()) + ". " + esc(furn) + ".</p>" +
+    "<p>Available: " + esc(avail) + "</p>" +
+    "<p>Station: " + esc(station) + "</p>" +
+    "<p>Agent: " + esc(agent) + "<br>Phone: " + tel + "</p>" +
+    '<p class="note">' + esc(note) + "</p>" +
+    '<p><a href="' + url + '" target="_blank" rel="noopener">Open listing</a></p>';
+  const icon = L.divIcon({className:"", html:'<div class="pin" style="background:' + colour[kind] + '">' + n + "</div>", iconSize:[26,26], iconAnchor:[13,13], popupAnchor:[0,-12]});
+  const m = L.marker([lat,lng], {icon, title:n + ". " + name}).addTo(map).bindPopup(html, {maxWidth:290});
+  pts.push([lat,lng]);
+  const b = document.createElement("button");
+  b.innerHTML = "<b>" + n + ". " + esc(name) + "</b><small>" + esc(area) + "<br>" + beds + " bed " + esc(type.toLowerCase()) + ", " + gbp(rent) + " pcm, " + gbp(pp) + " pp</small>";
+  b.style.borderLeft = "5px solid " + colour[kind];
+  b.onclick = () => { map.setView([lat,lng], 16); m.openPopup(); };
+  m.on("popupopen", () => { document.querySelectorAll("#list button.on").forEach(e => e.classList.remove("on")); b.classList.add("on"); b.scrollIntoView({block:"nearest"}); });
+  list.appendChild(b);
+});
+map.fitBounds(pts, {padding:[30,30]});
+</script>
+</body>
+</html>
